@@ -1,5 +1,7 @@
 # FICSIT Telemetry
 
+Available on the Satisfactory Mod Repository: **[ficsit.app/mod/FicsitTelemetry](https://ficsit.app/mod/FicsitTelemetry)** (installable via Satisfactory Mod Manager).
+
 A pure C++ + Slate Satisfactory mod (SML `^3.12.1`) that adds a Factorio-style production statistics dashboard across Singleplayer, Listen Servers, and Linux Dedicated Servers.
 
 ## Features
