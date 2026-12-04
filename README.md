@@ -4,7 +4,7 @@ A pure C++ + Slate Satisfactory mod (SML `^3.12.1`) that adds a Factorio-style p
 
 ## Features
 
-- **Hotkey toggle (`F8` by default):** Press `F8` to open or close the telemetry window (`Esc` also closes it). Configurable in `Saved/Config/FicsitTelemetry.json` (auto-created on first launch).
+- **Hotkey toggle (`F9` by default):** Press `F9` to open or close the telemetry window (`Esc` also closes it). Configurable in `Saved/Config/FicsitTelemetry.json` (auto-created on first launch).
 - **Five category tabs:**
   - **Items:** Solid item production (manufacturers, miners, Somersloop amplification, hand-crafting, nuclear waste) vs consumption (manufacturers, solid fuel generators, and optional AWESOME Sink toggle).
   - **Fluids:** Liquid and gas production vs consumption in `m³/m` (water/oil extractors, resource well extractors, refineries, blenders, fluid fuel generators, supplemental water).
@@ -27,7 +27,7 @@ On first launch, the client writes `Saved/Config/FicsitTelemetry.json`:
 
 ```json
 {
-  "Hotkey": "F8",
+  "Hotkey": "F9",
   "RequireShift": false,
   "RequireCtrl": false,
   "RequireAlt": false,
@@ -35,7 +35,7 @@ On first launch, the client writes `Saved/Config/FicsitTelemetry.json`:
 }
 ```
 
-Any valid Unreal Engine key name (for example `F8`, `F9`, `P`) works, optionally combined with `RequireShift`, `RequireCtrl`, or `RequireAlt`.
+Any valid Unreal Engine key name (for example `F9`, `F10`, `P`) works, optionally combined with `RequireShift`, `RequireCtrl`, or `RequireAlt`.
 
 ## Building on Windows (Win64 + LinuxServer)
 

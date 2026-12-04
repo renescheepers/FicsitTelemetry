@@ -12,11 +12,13 @@
 #include "FGPowerCircuit.h"
 #include "FGPowerInfoComponent.h"
 #include "FGRecipe.h"
+#include "FGRecipeManager.h"
 #include "FGResourceSinkSubsystem.h"
 #include "FGStatisticsSubsystem.h"
 #include "FicsitTelemetryModule.h"
 #include "ModLoading/PluginModuleLoader.h"
 #include "Patching/NativeHookManager.h"
+#include "Resources/FGBuildDescriptor.h"
 #include "Resources/FGExtractableResourceInterface.h"
 #include "Resources/FGItemDescriptor.h"
 #include "Resources/FGItemDescriptorNuclearFuel.h"
@@ -373,13 +375,15 @@ void AFicsitTelemetryServerSubsystem::HandleBuildingBuilt(
 
 	UClass* ActorClass = Actor->GetClass();
 	FString FallbackName;
+	TSubclassOf<UFGItemDescriptor> BuiltDesc = nullptr;
 	if (const AFGBuildable* Buildable = Cast<AFGBuildable>(Actor))
 	{
 		FallbackName = Buildable->mDisplayName.ToString();
+		BuiltDesc = Buildable->GetBuiltWithDescriptor();
 	}
 
 	const FString Key = FString::Printf(TEXT("Building:%s"), *ActorClass->GetPathName());
-	FindOrCreateBuildingMetric(ActorClass, FallbackName);
+	FindOrCreateBuildingMetric(ActorClass, FallbackName, BuiltDesc);
 	CurrentMinEventProdCount.FindOrAdd(Key) += 1.0f;
 }
 
@@ -798,10 +802,16 @@ void AFicsitTelemetryServerSubsystem::BuildWindowResponse(
 			continue;
 		}
 
+		FString EffectiveClassPath = Metric.ClassPath;
+		if (Tab == EFicsitTelemetryTab::Buildings && EffectiveClassPath.IsEmpty() && Key.StartsWith(TEXT("Building:")))
+		{
+			EffectiveClassPath = ResolveBuildingDescriptorPathByActorPath(Key.RightChop(9));
+		}
+
 		{
 			FFicsitTelemetrySeriesEntry Entry;
 			Entry.EntryId = Key;
-			Entry.ClassPath = Metric.ClassPath;
+			Entry.ClassPath = EffectiveClassPath;
 			Entry.DisplayName = Metric.DisplayName;
 			Entry.bIsConsumption = false;
 
@@ -863,7 +873,7 @@ void AFicsitTelemetryServerSubsystem::BuildWindowResponse(
 		{
 			FFicsitTelemetrySeriesEntry Entry;
 			Entry.EntryId = Key;
-			Entry.ClassPath = Metric.ClassPath;
+			Entry.ClassPath = EffectiveClassPath;
 			Entry.DisplayName = Metric.DisplayName;
 			Entry.bIsConsumption = true;
 
@@ -990,25 +1000,147 @@ FFicsitTelemetryStoredMetric& AFicsitTelemetryServerSubsystem::FindOrCreateItemM
 	return NewMetric;
 }
 
-FFicsitTelemetryStoredMetric& AFicsitTelemetryServerSubsystem::FindOrCreateBuildingMetric(UClass* ActorClass, const FString& FallbackName)
+void AFicsitTelemetryServerSubsystem::EnsureBuildDescriptorCachePopulated() const
+{
+	if (bBuildDescriptorCachePopulated)
+	{
+		return;
+	}
+	bBuildDescriptorCachePopulated = true;
+
+	auto RegisterDescriptor = [this](TSubclassOf<UFGBuildDescriptor> BuildDesc)
+	{
+		if (!BuildDesc)
+		{
+			return;
+		}
+		if (TSubclassOf<AActor> BuildActorClass = UFGBuildDescriptor::GetBuildClass(BuildDesc))
+		{
+			const FString ActorPath = BuildActorClass->GetPathName();
+			if (!BuildActorToDescriptorCache.Contains(ActorPath))
+			{
+				BuildActorToDescriptorCache.Add(ActorPath, BuildDesc->GetPathName());
+			}
+		}
+	};
+
+	if (UWorld* World = GetWorld())
+	{
+		if (AFGRecipeManager* RecipeManager = AFGRecipeManager::Get(World))
+		{
+			auto ScanRecipes = [&](const TArray<TSubclassOf<UFGRecipe>>& Recipes)
+			{
+				for (const TSubclassOf<UFGRecipe>& RecipeClass : Recipes)
+				{
+					if (!RecipeClass)
+					{
+						continue;
+					}
+					const TArray<FItemAmount> Products = UFGRecipe::GetProducts(RecipeClass);
+					for (const FItemAmount& Product : Products)
+					{
+						if (Product.ItemClass && Product.ItemClass->IsChildOf(UFGBuildDescriptor::StaticClass()))
+						{
+							RegisterDescriptor(TSubclassOf<UFGBuildDescriptor>(Product.ItemClass));
+						}
+					}
+				}
+			};
+
+			ScanRecipes(RecipeManager->GetAllRecipes());
+			ScanRecipes(RecipeManager->GetAllAvailableRecipes());
+		}
+	}
+
+	for (TObjectIterator<UClass> It; It; ++It)
+	{
+		UClass* Candidate = *It;
+		if (!Candidate
+			|| !Candidate->IsChildOf(UFGBuildDescriptor::StaticClass())
+			|| Candidate->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists)
+			|| Candidate->GetName().StartsWith(TEXT("SKEL_"))
+			|| Candidate->GetName().StartsWith(TEXT("REINST_")))
+		{
+			continue;
+		}
+		RegisterDescriptor(TSubclassOf<UFGBuildDescriptor>(Candidate));
+	}
+}
+
+FString AFicsitTelemetryServerSubsystem::ResolveBuildingDescriptorPath(
+	UClass* ActorClass,
+	TSubclassOf<UFGItemDescriptor> ExplicitDescriptor) const
+{
+	const FString ActorPath = ActorClass ? ActorClass->GetPathName() : FString();
+
+	if (ExplicitDescriptor)
+	{
+		const FString DescPath = ExplicitDescriptor->GetPathName();
+		if (!ActorPath.IsEmpty())
+		{
+			BuildActorToDescriptorCache.Add(ActorPath, DescPath);
+		}
+		return DescPath;
+	}
+
+	if (ActorClass)
+	{
+		if (const AFGBuildable* BuildableCDO = Cast<AFGBuildable>(ActorClass->GetDefaultObject()))
+		{
+			if (TSubclassOf<UFGItemDescriptor> Desc = BuildableCDO->GetBuiltWithDescriptor())
+			{
+				const FString DescPath = Desc->GetPathName();
+				BuildActorToDescriptorCache.Add(ActorPath, DescPath);
+				return DescPath;
+			}
+		}
+	}
+
+	return ResolveBuildingDescriptorPathByActorPath(ActorPath);
+}
+
+FString AFicsitTelemetryServerSubsystem::ResolveBuildingDescriptorPathByActorPath(const FString& ActorClassPath) const
+{
+	if (ActorClassPath.IsEmpty())
+	{
+		return FString();
+	}
+
+	if (const FString* Cached = BuildActorToDescriptorCache.Find(ActorClassPath))
+	{
+		return *Cached;
+	}
+
+	EnsureBuildDescriptorCachePopulated();
+
+	if (const FString* Cached = BuildActorToDescriptorCache.Find(ActorClassPath))
+	{
+		return *Cached;
+	}
+
+	// Fallback: return the actor class path so client-side icon lookup can also try resolving it.
+	return ActorClassPath;
+}
+
+FFicsitTelemetryStoredMetric& AFicsitTelemetryServerSubsystem::FindOrCreateBuildingMetric(
+	UClass* ActorClass,
+	const FString& FallbackName,
+	TSubclassOf<UFGItemDescriptor> ExplicitDescriptor)
 {
 	const FString Key = FString::Printf(TEXT("Building:%s"), *ActorClass->GetPathName());
 	if (FFicsitTelemetryStoredMetric* Existing = Metrics.Find(Key))
 	{
+		if (Existing->ClassPath.IsEmpty())
+		{
+			Existing->ClassPath = ResolveBuildingDescriptorPath(ActorClass, ExplicitDescriptor);
+		}
 		return *Existing;
 	}
 
 	FFicsitTelemetryStoredMetric& NewMetric = Metrics.Add(Key);
 	NewMetric.Tab = EFicsitTelemetryTab::Buildings;
 	NewMetric.DisplayName = ResolveActorClassDisplayName(ActorClass, FallbackName);
-
-	if (const AFGBuildable* BuildableCDO = Cast<AFGBuildable>(ActorClass->GetDefaultObject()))
-	{
-		if (TSubclassOf<UFGItemDescriptor> Desc = BuildableCDO->GetBuiltWithDescriptor())
-		{
-			NewMetric.ClassPath = Desc->GetPathName();
-		}
-	}
+	NewMetric.ClassPath = ResolveBuildingDescriptorPath(ActorClass, ExplicitDescriptor);
 
 	NewMetric.Produced.EnsureAllocated();
 	NewMetric.Consumed.EnsureAllocated();

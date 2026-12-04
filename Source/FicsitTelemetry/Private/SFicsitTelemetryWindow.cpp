@@ -4,10 +4,13 @@
 
 #include "Engine/Texture2D.h"
 #include "FicsitTelemetryClientSubsystem.h"
+#include "GameFramework/Actor.h"
+#include "Resources/FGBuildDescriptor.h"
 #include "Resources/FGItemDescriptor.h"
 #include "SFicsitTelemetryGraph.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateTypes.h"
+#include "UObject/UObjectIterator.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -98,7 +101,7 @@ void SFicsitTelemetryWindow::Construct(const FArguments& InArgs)
 
 	const FString HotkeyHint = SubsystemPtr.IsValid()
 		? FString::Printf(TEXT("  [%s / Esc]"), *SubsystemPtr->GetHotkeyDisplayLabel())
-		: TEXT("  [F8 / Esc]");
+		: TEXT("  [F9 / Esc]");
 
 	auto MakeTabButton = [&](const FString& Label, EFicsitTelemetryTab Tab) -> TSharedRef<SWidget>
 	{
@@ -669,10 +672,7 @@ TSharedRef<SWidget> SFicsitTelemetryWindow::BuildSeriesCard(
 	const FString LatestStr = SFicsitTelemetryGraph::FormatCompactValue(Entry.CurrentRatePerMin, Tab, true);
 
 	FString TooltipStr = FString::Printf(
-		TEXT("%s
-Average: %s
-Latest bucket: %s
-Window total: %s"),
+		TEXT("%s\nAverage: %s\nLatest bucket: %s\nWindow total: %s"),
 		*Entry.DisplayName,
 		*RateStr,
 		*LatestStr,
@@ -682,14 +682,11 @@ Window total: %s"),
 	{
 		const float UtilPct = FMath::Clamp((Entry.AverageRatePerMin / Entry.MaxCapacityPerMin) * 100.0f, 0.0f, 999.0f);
 		TooltipStr += FString::Printf(
-			TEXT("
-Max capacity: %s (%.0f%% utilization)"),
+			TEXT("\nMax capacity: %s (%.0f%% utilization)"),
 			*SFicsitTelemetryGraph::FormatCompactValue(Entry.MaxCapacityPerMin, Tab, true),
 			UtilPct);
 	}
-	TooltipStr += TEXT("
-
-Click to filter this item on the graph.");
+	TooltipStr += TEXT("\n\nClick to filter this item on the graph.");
 
 	TSharedRef<SWidget> IconWidget = IconBrush
 		? StaticCastSharedRef<SWidget>(
@@ -808,7 +805,40 @@ const FSlateBrush* SFicsitTelemetryWindow::GetOrLoadIconBrush(const FString& Cla
 	}
 
 	TSubclassOf<UFGItemDescriptor> DescClass = LoadClass<UFGItemDescriptor>(nullptr, *ClassPath);
-	UTexture2D* IconTex = DescClass ? UFGItemDescriptor::GetSmallIcon(DescClass) : nullptr;
+	if (!DescClass)
+	{
+		if (UClass* ActorClass = LoadClass<AActor>(nullptr, *ClassPath))
+		{
+			for (TObjectIterator<UClass> It; It; ++It)
+			{
+				UClass* Candidate = *It;
+				if (!Candidate
+					|| !Candidate->IsChildOf(UFGBuildDescriptor::StaticClass())
+					|| Candidate->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists)
+					|| Candidate->GetName().StartsWith(TEXT("SKEL_"))
+					|| Candidate->GetName().StartsWith(TEXT("REINST_")))
+				{
+					continue;
+				}
+				TSubclassOf<UFGBuildDescriptor> BuildDesc(Candidate);
+				if (UFGBuildDescriptor::GetBuildClass(BuildDesc) == ActorClass)
+				{
+					DescClass = BuildDesc;
+					break;
+				}
+			}
+		}
+	}
+
+	UTexture2D* IconTex = nullptr;
+	if (DescClass)
+	{
+		IconTex = UFGItemDescriptor::GetSmallIcon(DescClass);
+		if (!IconTex)
+		{
+			IconTex = UFGItemDescriptor::GetBigIcon(DescClass);
+		}
+	}
 	if (!IconTex)
 	{
 		IconBrushCache.Add(ClassPath, nullptr);

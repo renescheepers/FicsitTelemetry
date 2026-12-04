@@ -77,7 +77,7 @@ private:
 	FTimerHandle RequestTimeoutHandle;
 	FTimerHandle AutoRefreshHandle;
 
-	FKey ConfiguredKey = EKeys::F8;
+	FKey ConfiguredKey = EKeys::F9;
 	bool bRequireShift = false;
 	bool bRequireCtrl = false;
 	bool bRequireAlt = false;

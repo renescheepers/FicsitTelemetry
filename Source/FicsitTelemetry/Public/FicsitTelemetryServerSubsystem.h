@@ -62,9 +62,18 @@ private:
 	void HandleItemManuallyCrafted(AFGPlayerState* PlayerState, const FItemAmount& TotalAmountCrafted);
 
 	FFicsitTelemetryStoredMetric& FindOrCreateItemMetric(TSubclassOf<UFGItemDescriptor> ItemClass);
-	FFicsitTelemetryStoredMetric& FindOrCreateBuildingMetric(UClass* ActorClass, const FString& FallbackName);
+	FFicsitTelemetryStoredMetric& FindOrCreateBuildingMetric(
+		UClass* ActorClass,
+		const FString& FallbackName,
+		TSubclassOf<UFGItemDescriptor> ExplicitDescriptor = nullptr);
 	FFicsitTelemetryStoredMetric& FindOrCreateCreatureMetric(TSubclassOf<AFGCreature> CreatureClass);
 	FFicsitTelemetryStoredMetric& FindOrCreatePowerMetric(const FString& Key, const FString& DisplayName);
+
+	void EnsureBuildDescriptorCachePopulated() const;
+	FString ResolveBuildingDescriptorPath(
+		UClass* ActorClass,
+		TSubclassOf<UFGItemDescriptor> ExplicitDescriptor = nullptr) const;
+	FString ResolveBuildingDescriptorPathByActorPath(const FString& ActorClassPath) const;
 
 	static bool IsFluidOrGas(TSubclassOf<UFGItemDescriptor> ItemClass);
 	static FString ResolveActorClassDisplayName(UClass* ActorClass, const FString& FallbackName);
@@ -87,6 +96,8 @@ private:
 	double LastSampleWorldTime = 0.0;
 
 	TMap<FString, int32> LastManualCraftTotals;
+	mutable TMap<FString, FString> BuildActorToDescriptorCache;
+	mutable bool bBuildDescriptorCachePopulated = false;
 
 	// Lock-free queue populated from AFGResourceSinkSubsystem::AddPoints_ThreadSafe
 	TQueue<TWeakObjectPtr<UClass>, EQueueMode::Mpsc> PendingSunkItems;
