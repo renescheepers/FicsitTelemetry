@@ -5,7 +5,7 @@
 	"SemVersion": "0.1.0",
 	"GameVersion": ">=520140",
 	"FriendlyName": "FICSIT Telemetry",
-	"Description": "Factorio-style production, fluid, power, building, and kill statistics with cascading historical graphs across singleplayer, multiplayer, and dedicated servers.",
+	"Description": "Factorio's production graphs, but in Satisfactory. Tracks items, fluids, power, buildings, and kills.",
 	"Category": "Modding",
 	"CreatedBy": "renescheepers",
 	"CreatedByURL": "",
